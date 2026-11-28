@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Mini-SuperMarket-hotensinhvien
 
 Bài thực hành Buổi 1 - Lập trình Ứng dụng .NET Core: hệ thống quản lý siêu thị mini
@@ -77,3 +78,6 @@ Tìm theo tên: ![alt text](image-4.png)
 Ca bắt buộc trùng SĐT: ![alt text](image-5.png)
 
 
+=======
+# Lap-Trinh-Ung-Dung---o-n-Nguy-n-Th-nh-C-ng
+>>>>>>> 09b5b207d7aa83ed9b25ebb18ef154094027df3c
