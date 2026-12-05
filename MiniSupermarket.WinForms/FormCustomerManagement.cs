@@ -4,20 +4,31 @@ namespace MiniSupermarket.WinForms
 {
     public partial class FormCustomerManagement : Form
     {
-        // Kết nối tới API (port phải khớp với Backend)
-        private static readonly HttpClient _client = new HttpClient
-        {
-            BaseAddress = new Uri("https://localhost:7123/api/")
-        };
-
         public FormCustomerManagement()
         {
             InitializeComponent();
         }
 
-        // Mở form là tải luôn danh sách khách hàng
+        // Tạo HttpClient đã gắn Bearer Token
+        private HttpClient GetAuthenticatedClient()
+        {
+            return ApiClientService.CreateAuthenticatedClient();
+        }
+
+        // Mở form: phân quyền giao diện theo vai trò rồi tải dữ liệu
         private async void FormCustomerManagement_Load(object sender, EventArgs e)
         {
+            // Phân quyền giao diện: chỉ Admin mới được thao tác nút Xóa
+            if (SessionManager.CurrentRole != "Admin")
+            {
+                btnDelete.Enabled = false;
+                btnDelete.Text = "Xóa (Chỉ Admin)";
+                btnDelete.Width = 140;
+            }
+
+            // Hiện vai trò đang đăng nhập trên tiêu đề form
+            this.Text = $"Quản lý Khách hàng - Quyền hiện tại: {SessionManager.CurrentRole}";
+
             cboMembershipRank.SelectedIndex = 0;
             await LoadCustomersAsync();
         }
@@ -26,12 +37,19 @@ namespace MiniSupermarket.WinForms
         {
             try
             {
-                var customers = await _client.GetFromJsonAsync<List<CustomerDto>>("customers");
+                using var client = GetAuthenticatedClient();
+                var response = await client.GetAsync("customers");
+                if (!response.IsSuccessStatusCode)
+                {
+                    MessageBox.Show(await ApiClientService.ReadErrorAsync(response), "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                var customers = await response.Content.ReadFromJsonAsync<List<CustomerDto>>();
                 dgvCustomers.DataSource = customers;
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Lỗi kết nối Server: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Lỗi quyền truy cập hoặc mất kết nối: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -58,12 +76,8 @@ namespace MiniSupermarket.WinForms
         // THÊM MỚI
         private async void btnAdd_Click(object sender, EventArgs e)
         {
-            if (string.IsNullOrWhiteSpace(txtCustomerName.Text) || string.IsNullOrWhiteSpace(txtPhoneNumber.Text))
-            {
-                MessageBox.Show("Vui lòng nhập tên và số điện thoại!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
+            // Việc kiểm tra định dạng (SĐT 10 số, điểm >= 0...) do API xử lý bằng Data Annotations,
+            // form chỉ hiển thị lại lỗi 400 mà API trả về.
             int.TryParse(txtRewardPoints.Text, out int points);
 
             var newCustomer = new
@@ -77,21 +91,18 @@ namespace MiniSupermarket.WinForms
 
             try
             {
-                var response = await _client.PostAsJsonAsync("customers", newCustomer);
+                using var client = GetAuthenticatedClient();
+                var response = await client.PostAsJsonAsync("customers", newCustomer);
                 if (response.IsSuccessStatusCode)
                 {
                     MessageBox.Show("Thêm khách hàng mới thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     await LoadCustomersAsync();
                     ClearInputs();
                 }
-                else if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
-                {
-                    // API trả 409 khi trùng số điện thoại
-                    MessageBox.Show("Số điện thoại này đã tồn tại trong hệ thống!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
                 else
                 {
-                    MessageBox.Show("Thêm mới thất bại! Kiểm tra lại thông tin.", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    // 400 (sai định dạng), 409 (trùng SĐT), 403... đều được đọc và hiển thị
+                    MessageBox.Show("Thêm mới thất bại!\n" + await ApiClientService.ReadErrorAsync(response), "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
             catch (Exception ex)
@@ -124,7 +135,8 @@ namespace MiniSupermarket.WinForms
 
             try
             {
-                var response = await _client.PutAsJsonAsync($"customers/{id}", updateCustomer);
+                using var client = GetAuthenticatedClient();
+                var response = await client.PutAsJsonAsync($"customers/{id}", updateCustomer);
                 if (response.IsSuccessStatusCode)
                 {
                     MessageBox.Show("Cập nhật khách hàng thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -133,7 +145,7 @@ namespace MiniSupermarket.WinForms
                 }
                 else
                 {
-                    MessageBox.Show("Cập nhật thất bại!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("Cập nhật thất bại!\n" + await ApiClientService.ReadErrorAsync(response), "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
             catch (Exception ex)
@@ -142,7 +154,7 @@ namespace MiniSupermarket.WinForms
             }
         }
 
-        // XÓA
+        // XÓA (chỉ Admin; Cashier bị khóa nút và API cũng trả 403)
         private async void btnDelete_Click(object sender, EventArgs e)
         {
             if (string.IsNullOrEmpty(txtCustomerId.Text))
@@ -157,7 +169,8 @@ namespace MiniSupermarket.WinForms
 
             try
             {
-                var response = await _client.DeleteAsync($"customers/{id}");
+                using var client = GetAuthenticatedClient();
+                var response = await client.DeleteAsync($"customers/{id}");
                 if (response.IsSuccessStatusCode)
                 {
                     MessageBox.Show("Xóa khách hàng thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -166,7 +179,7 @@ namespace MiniSupermarket.WinForms
                 }
                 else
                 {
-                    MessageBox.Show("Xóa thất bại!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("Xóa thất bại!\n" + await ApiClientService.ReadErrorAsync(response), "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
             catch (Exception ex)
@@ -175,7 +188,7 @@ namespace MiniSupermarket.WinForms
             }
         }
 
-        // TÌM KIẾM theo tên hoặc số điện thoại
+        // TÌM KIẾM theo Tên hoặc Số điện thoại
         private async void btnSearch_Click(object sender, EventArgs e)
         {
             string keyword = txtKeyword.Text.Trim();
@@ -187,16 +200,24 @@ namespace MiniSupermarket.WinForms
 
             try
             {
-                var result = await _client.GetFromJsonAsync<List<CustomerDto>>($"customers/search?keyword={Uri.EscapeDataString(keyword)}");
+                using var client = GetAuthenticatedClient();
+                var response = await client.GetAsync($"customers/search?keyword={Uri.EscapeDataString(keyword)}");
+                if (!response.IsSuccessStatusCode)
+                {
+                    MessageBox.Show(await ApiClientService.ReadErrorAsync(response), "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                var result = await response.Content.ReadFromJsonAsync<List<CustomerDto>>();
                 dgvCustomers.DataSource = result;
                 if (result == null || result.Count == 0)
                 {
                     MessageBox.Show("Không tìm thấy khách hàng phù hợp!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                MessageBox.Show("Không tìm thấy khách hàng phù hợp!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Lỗi kết nối Server: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
