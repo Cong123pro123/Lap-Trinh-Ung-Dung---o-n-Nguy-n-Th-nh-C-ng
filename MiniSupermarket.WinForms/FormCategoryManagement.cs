@@ -18,6 +18,12 @@ namespace MiniSupermarket.WinForms
         // Vừa mở form là hiện quyền hiện tại và tải dữ liệu
         private async void FormCategoryManagement_Load(object sender, EventArgs e)
         {
+            if (SessionManager.CurrentRole != "Admin")
+            {
+                btnDelete.Enabled = false;
+                btnDelete.Text = "Xóa (Chỉ Admin)";
+                btnDelete.Width = 140;
+            }
             this.Text = $"Quản lý Nhóm hàng - Quyền hiện tại: {SessionManager.CurrentRole}";
             await LoadDataAsync();
         }
